@@ -39,19 +39,43 @@ class GitManager:
             
             # 添加所有文件（包括 .github 目录）
             repo.git.add(A=True)
-            repo.git.add('.github', force=True)  # 确保 .github/workflows 被添加
+            
+            # 确保 .github 目录被添加（即使在 .gitignore 中）
+            github_dir = self.project_path / '.github'
+            if github_dir.exists():
+                try:
+                    repo.git.add('.github', force=True)
+                    print(f"✓ 已添加 .github 目录")
+                except:
+                    pass
             
             # 检查是否有变更需要提交
             # 对于新仓库（没有 HEAD），直接提交
             try:
                 if repo.index.diff("HEAD") or repo.untracked_files:
                     commit_message = "Initial commit by RepoFlow\n\nIncludes:\n- Project files\n- CI/CD workflows (.github/workflows)\n- Package configuration"
-                    repo.index.commit(commit_message)
+                    commit = repo.index.commit(commit_message)
+                    print(f"✓ 已创建提交: {commit.hexsha[:7]}")
             except:
                 # 新仓库没有 HEAD，检查是否有文件需要提交
                 if repo.untracked_files or repo.index.entries:
                     commit_message = "Initial commit by RepoFlow\n\nIncludes:\n- Project files\n- CI/CD workflows (.github/workflows)\n- Package configuration"
-                    repo.index.commit(commit_message)
+                    commit = repo.index.commit(commit_message)
+                    print(f"✓ 已创建提交: {commit.hexsha[:7]}")
+            
+            # 验证 .github/workflows 是否被包含在提交中
+            try:
+                # 检查最新提交包含的文件
+                latest_commit = repo.head.commit
+                workflow_files = [f for f in latest_commit.stats.files.keys() if '.github/workflows' in f]
+                if workflow_files:
+                    print(f"✓ 提交包含 workflow 文件:")
+                    for wf in workflow_files:
+                        print(f"  • {wf}")
+                else:
+                    print(f"⚠️  警告: 提交中未找到 workflow 文件")
+            except:
+                pass
             
             # 如果提供了 GitHub Token，使用带 Token 的 URL
             if self.github_token:
@@ -169,9 +193,27 @@ class GitManager:
             
             # 推送 tag 到远程（除非指定跳过）
             if not skip_push:
+                # 如果提供了 GitHub Token，更新 remote URL
+                if self.github_token:
+                    origin = repo.remote('origin')
+                    original_url = list(origin.urls)[0]
+                    
+                    # 添加 token 到 URL
+                    if original_url.startswith('https://github.com/'):
+                        auth_url = original_url.replace('https://github.com/', f'https://{self.github_token}@github.com/')
+                        origin.set_url(auth_url)
+                
                 origin = repo.remote('origin')
-                # 使用 --follow-tags 一次性推送代码和tag，避免重复认证
-                origin.push(tag_name)
+                
+                print(f"✓ 推送 tag: {tag_name}")
+                result = origin.push(tag_name)
+                
+                # 显示推送结果
+                if result:
+                    for push_info in result:
+                        print(f"✓ 推送状态: {push_info.summary}")
+                
+                print(f"✓ Tag 已推送到远程仓库")
             
             return True
             

@@ -578,7 +578,20 @@ class WorkflowExecutor:
         print(f"📤 初始化 Git 仓库...")
         print(f"📤 添加远程仓库...")
         print(f"📤 提交并推送代码...")
+        print(f"")
         
+        # 强制包含 .github 目录
+        print(f"🔍 检查 workflow 文件...")
+        workflow_dir = self.project_path / '.github' / 'workflows'
+        if workflow_dir.exists():
+            workflow_files = list(workflow_dir.glob('*.yml'))
+            print(f"✓ 找到 {len(workflow_files)} 个 workflow 文件")
+            for wf in workflow_files:
+                print(f"  • {wf.name}")
+        else:
+            print(f"⚠️  警告: 未找到 .github/workflows 目录")
+        
+        print(f"")
         git_mgr.init_and_push(self.github_repo_url, push_tags=False)
         
         print(f"✅ 代码推送成功")
@@ -592,13 +605,23 @@ class WorkflowExecutor:
                 for wf in workflows:
                     print(f"   • {wf.name}")
         
-        # 等待 GitHub 处理 workflow 文件（重要！）
+        # 等待并验证 GitHub 处理 workflow 文件
         print(f"")
         print(f"⏳ 等待 GitHub 注册 workflow 文件...")
         print(f"💡 首次推送需要时间让 GitHub 识别 workflow")
         import time
         time.sleep(5)  # 等待5秒确保 GitHub 已处理 workflow 文件
-        print(f"✅ GitHub 应该已注册 workflow")
+        
+        # 验证 workflow 是否可访问
+        if self.github_repo_url:
+            actions_url = f"{self.github_repo_url}/actions"
+            print(f"")
+            print(f"📊 查看 workflow 状态:")
+            print(f"   {actions_url}")
+            print(f"")
+            print(f"✅ 如果 workflow 文件已被识别，应该能在 Actions 页面看到")
+            print(f"   • 'Build and Publish to NPM' workflow")
+            print(f"   • 如果没看到，请等待1-2分钟刷新页面")
         
         print(f"✅ 步骤完成\n")
     

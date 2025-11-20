@@ -278,6 +278,13 @@ jobs:
         workflow_file = workflow_dir / 'npm-publish.yml'
         workflow_file.write_text(workflow_content, encoding='utf-8')
         
+        # 验证文件已创建
+        if workflow_file.exists():
+            print(f"✓ workflow 文件已创建: {workflow_file.relative_to(project_path)}")
+            print(f"✓ 文件大小: {workflow_file.stat().st_size} bytes")
+        else:
+            print(f"❌ 警告: workflow 文件创建失败！")
+        
         # 检查 package.json 是否存在，如果不存在则创建示例
         package_json = project_path / 'package.json'
         
