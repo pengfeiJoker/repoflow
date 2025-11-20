@@ -34,6 +34,34 @@ class WorkflowExecutor:
         self.github_repo_url = None
         self.package_name = None
         self.package_type = None
+        
+        # 进度回调
+        self.progress_callback = None
+    
+    def set_project_info(self, project_path: str, repo_name: str, version: str, org_name: str = ""):
+        """
+        设置项目信息（供 GUI 调用）
+        
+        Args:
+            project_path: 项目路径
+            repo_name: 仓库名称
+            version: 版本号
+            org_name: 组织名称（可选，如果不提供则从配置读取）
+        """
+        self.project_path = Path(project_path)
+        self.repo_name = repo_name
+        self.version = version
+        
+        # 如果没有提供 org_name，从配置中读取
+        if not org_name:
+            org_name = self.config.get("github", {}).get("org_name", "")
+        
+        self.org_name = org_name
+        self.package_name = repo_name  # 默认包名=仓库名
+    
+    def set_progress_callback(self, callback):
+        """设置进度回调函数"""
+        self.progress_callback = callback
     
     def execute(self, project_path: str, repo_name: str, org_name: str = "", version: str = "1.0.0"):
         """
