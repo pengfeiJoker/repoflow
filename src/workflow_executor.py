@@ -229,6 +229,12 @@ class WorkflowExecutor:
             
             # 立即修改配置文件中的包名
             self._update_package_name(original_package_name, self.package_name, project_type)
+            
+            # 移除测试配置，专注于发布
+            if project_type == "node.js":
+                self._remove_test_config()
+                self._remove_test_files()
+                self._update_gitignore_for_tests()
         else:
             self.package_name = original_package_name
             print(f"🔍 项目类型: {project_type}")
@@ -389,6 +395,168 @@ class WorkflowExecutor:
         except Exception as e:
             print(f"⚠️  更新包名失败: {str(e)}")
             print(f"💡 请手动修改配置文件中的包名")
+    
+    def _remove_test_config(self):
+        """移除 package.json 中的测试配置"""
+        try:
+            package_json_path = self.project_path / "package.json"
+            if not package_json_path.exists():
+                return
+            
+            with open(package_json_path, 'r', encoding='utf-8') as f:
+                package_data = json.load(f)
+            
+            modified = False
+            
+            # 移除测试相关的 scripts
+            if 'scripts' in package_data:
+                test_keys = ['test', 'test:unit', 'test:integration', 'test:e2e', 'jest', 'mocha', 'vitest']
+                for key in test_keys:
+                    if key in package_data['scripts']:
+                        del package_data['scripts'][key]
+                        modified = True
+                
+                # 如果 scripts 为空，移除整个 scripts 字段
+                if not package_data['scripts']:
+                    del package_data['scripts']
+            
+            # 移除测试相关的 devDependencies（保留构建工具）
+            if 'devDependencies' in package_data:
+                test_deps = [
+                    'jest', 'mocha', 'chai', 'vitest', '@vitest/ui',
+                    'jasmine', 'karma', 'ava', 'tape',
+                    '@jest/globals', 'jest-environment-jsdom',
+                    '@testing-library/react', '@testing-library/vue',
+                    '@testing-library/jest-dom', 'ts-jest',
+                    'enzyme', 'sinon', 'supertest',
+                    'cypress', 'playwright', 'puppeteer'
+                ]
+                
+                for dep in list(package_data['devDependencies'].keys()):
+                    # 移除测试库
+                    if any(test_lib in dep.lower() for test_lib in test_deps):
+                        del package_data['devDependencies'][dep]
+                        modified = True
+                
+                # 如果 devDependencies 为空，移除整个字段
+                if not package_data['devDependencies']:
+                    del package_data['devDependencies']
+            
+            if modified:
+                with open(package_json_path, 'w', encoding='utf-8') as f:
+                    json.dump(package_data, f, indent=2, ensure_ascii=False)
+                    f.write('\n')
+                
+                print(f"🧹 已移除测试配置（专注于发布）")
+        
+        except Exception as e:
+            print(f"⚠️  移除测试配置失败: {str(e)}")
+            # 不抛出异常，继续发布流程
+    
+    def _remove_test_files(self):
+        """移除测试文件和目录"""
+        try:
+            import shutil
+            removed_items = []
+            
+            # 测试目录
+            test_dirs = [
+                'test', 'tests', '__tests__', 'spec', 'specs',
+                '.nyc_output', 'coverage', '.coverage'
+            ]
+            
+            for dir_name in test_dirs:
+                test_dir = self.project_path / dir_name
+                if test_dir.exists() and test_dir.is_dir():
+                    shutil.rmtree(test_dir)
+                    removed_items.append(f"📁 {dir_name}/")
+            
+            # 测试配置文件
+            test_configs = [
+                'jest.config.js', 'jest.config.ts', 'jest.config.json',
+                'vitest.config.js', 'vitest.config.ts',
+                '.mocharc.js', '.mocharc.json', 'mocha.opts',
+                'karma.conf.js', 'jasmine.json',
+                'cypress.config.js', 'playwright.config.js',
+                '.nycrc', '.nycrc.json',
+                'ava.config.js'
+            ]
+            
+            for config_file in test_configs:
+                config_path = self.project_path / config_file
+                if config_path.exists() and config_path.is_file():
+                    config_path.unlink()
+                    removed_items.append(f"📄 {config_file}")
+            
+            # 移除测试文件（*.test.js, *.spec.ts 等）
+            test_patterns = ['*.test.js', '*.test.ts', '*.test.jsx', '*.test.tsx',
+                           '*.spec.js', '*.spec.ts', '*.spec.jsx', '*.spec.tsx']
+            
+            for pattern in test_patterns:
+                for test_file in self.project_path.rglob(pattern):
+                    # 跳过 node_modules
+                    if 'node_modules' not in str(test_file):
+                        test_file.unlink()
+                        removed_items.append(f"📄 {test_file.relative_to(self.project_path)}")
+            
+            if removed_items:
+                print(f"🧹 已移除测试文件和配置:")
+                # 只显示前5个，避免输出太长
+                for item in removed_items[:5]:
+                    print(f"   • {item}")
+                if len(removed_items) > 5:
+                    print(f"   • ... 还有 {len(removed_items) - 5} 项")
+        
+        except Exception as e:
+            print(f"⚠️  移除测试文件失败: {str(e)}")
+            # 不抛出异常，继续发布流程
+    
+    def _update_gitignore_for_tests(self):
+        """更新 .gitignore 忽略测试文件"""
+        try:
+            gitignore_path = self.project_path / '.gitignore'
+            
+            # 读取现有内容
+            existing_lines = set()
+            if gitignore_path.exists():
+                with open(gitignore_path, 'r', encoding='utf-8') as f:
+                    existing_lines = set(line.strip() for line in f if line.strip() and not line.startswith('#'))
+            
+            # 测试相关的忽略规则
+            test_patterns = [
+                '# Test files and coverage',
+                'test/',
+                'tests/',
+                '__tests__/',
+                'spec/',
+                'specs/',
+                '*.test.js',
+                '*.test.ts',
+                '*.spec.js',
+                '*.spec.ts',
+                'coverage/',
+                '.nyc_output/',
+                '.coverage',
+                'jest.config.*',
+                'vitest.config.*',
+            ]
+            
+            new_patterns = [p for p in test_patterns if p not in existing_lines and not p.startswith('#')]
+            
+            if new_patterns:
+                with open(gitignore_path, 'a', encoding='utf-8') as f:
+                    if existing_lines:  # 如果文件不是空的，先加个空行
+                        f.write('\n')
+                    f.write('\n# Test files and coverage\n')
+                    for pattern in new_patterns:
+                        if not pattern.startswith('#'):
+                            f.write(pattern + '\n')
+                
+                print(f"📝 已更新 .gitignore（忽略测试文件）")
+        
+        except Exception as e:
+            print(f"⚠️  更新 .gitignore 失败: {str(e)}")
+            # 不抛出异常，继续发布流程
     
     def step_push_code(self):
         """步骤4: 推送代码到 GitHub"""
