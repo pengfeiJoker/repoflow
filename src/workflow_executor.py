@@ -200,10 +200,21 @@ class WorkflowExecutor:
         
         # 保存项目信息
         self.package_type = project_type
-        self.package_name = info.get("package_name", self.repo_name)
+        original_package_name = info.get("package_name", self.repo_name)
         
-        print(f"🔍 项目类型: {project_type}")
-        print(f"📦 包名称: {self.package_name}")
+        # 自动添加 bach- 前缀
+        if not original_package_name.startswith('bach-'):
+            self.package_name = f"bach-{original_package_name}"
+            print(f"🔍 项目类型: {project_type}")
+            print(f"📦 原包名: {original_package_name}")
+            print(f"✨ 新包名: {self.package_name} (自动添加前缀)")
+            
+            # 立即修改配置文件中的包名
+            self._update_package_name(original_package_name, self.package_name, project_type)
+        else:
+            self.package_name = original_package_name
+            print(f"🔍 项目类型: {project_type}")
+            print(f"📦 包名称: {self.package_name} (已有前缀)")
         
         # 创建生成器
         generator = PipelineGenerator()
@@ -237,9 +248,9 @@ class WorkflowExecutor:
         print(f"✅ 步骤完成\n")
     
     def step_check_and_fix_npm_package(self):
-        """步骤3.5: 检查并修复 NPM 包名和版本号"""
+        """步骤3.5: 检查 NPM 包版本号"""
         print(f"\n{'='*60}")
-        print(f"步骤 3.5/5: 检查 NPM 包")
+        print(f"步骤 3.5/5: 检查 NPM 包版本号")
         print(f"{'='*60}")
         
         # 读取 package.json
@@ -252,75 +263,42 @@ class WorkflowExecutor:
             with open(package_json_path, 'r', encoding='utf-8') as f:
                 package_data = json.load(f)
             
-            original_name = package_data.get('name', '')
-            original_version = package_data.get('version', '1.0.0')
+            current_name = package_data.get('name', '')
+            current_version = package_data.get('version', '1.0.0')
             
-            print(f"📦 当前包名: {original_name}")
-            print(f"🏷️  当前版本: {original_version}")
+            print(f"📦 包名: {current_name}")
+            print(f"🏷️  当前版本: {current_version}")
             print(f"")
             print(f"🔍 检查 NPM 仓库...")
             
-            # 检查包名和版本号
+            # 检查版本号
             fetcher = PackageFetcher()
-            availability = fetcher.check_npm_availability(original_name, original_version)
+            availability = fetcher.check_npm_availability(current_name, current_version)
             
-            modified = False
-            new_name = original_name
-            new_version = original_version
-            
-            # 检查包名
-            if not availability['name_available']:
-                print(f"⚠️  包名 '{original_name}' 已存在")
+            if availability['name_available']:
+                # 包名不存在，可以直接发布
+                print(f"✅ 包名 '{current_name}' 可用（首次发布）")
+                print(f"✅ 版本号 {current_version} 可用")
+            else:
+                # 包已存在，检查版本号
+                print(f"ℹ️  包 '{current_name}' 已存在")
                 
-                # 尝试添加 bach- 前缀
-                if not original_name.startswith('bach-'):
-                    new_name = f"bach-{original_name}"
-                    print(f"💡 尝试使用新包名: {new_name}")
-                    
-                    # 检查新包名是否可用
-                    new_availability = fetcher.check_npm_availability(new_name, original_version)
-                    if new_availability['name_available']:
-                        print(f"✅ 新包名可用")
-                        package_data['name'] = new_name
-                        self.package_name = new_name
-                        modified = True
-                    else:
-                        print(f"⚠️  新包名 '{new_name}' 也已存在")
-                        # 检查版本号
-                        if not new_availability['version_available']:
-                            print(f"⚠️  版本号 {original_version} 已存在")
-                            # 自动增加补丁版本号
-                            new_version = self._increment_version(original_version)
-                            print(f"💡 使用新版本号: {new_version}")
-                            package_data['version'] = new_version
-                            self.version = new_version
-                            modified = True
+                if availability['version_available']:
+                    print(f"✅ 版本号 {current_version} 可用")
                 else:
-                    # 已经有 bach- 前缀，只检查版本号
-                    if not availability['version_available']:
-                        print(f"⚠️  版本号 {original_version} 已存在")
-                        new_version = self._increment_version(original_version)
-                        print(f"💡 使用新版本号: {new_version}")
-                        package_data['version'] = new_version
-                        self.version = new_version
-                        modified = True
-            else:
-                print(f"✅ 包名可用")
-            
-            # 保存修改
-            if modified:
-                with open(package_json_path, 'w', encoding='utf-8') as f:
-                    json.dump(package_data, f, indent=2, ensure_ascii=False)
-                    f.write('\n')  # 添加结尾换行
-                
-                print(f"")
-                print(f"✅ 已更新 package.json:")
-                if new_name != original_name:
-                    print(f"   包名: {original_name} → {new_name}")
-                if new_version != original_version:
-                    print(f"   版本: {original_version} → {new_version}")
-            else:
-                print(f"✅ 包名和版本号都可用，无需修改")
+                    # 版本号冲突，自动递增
+                    print(f"⚠️  版本号 {current_version} 已存在")
+                    new_version = self._increment_version(current_version)
+                    print(f"💡 自动使用新版本号: {new_version}")
+                    
+                    package_data['version'] = new_version
+                    self.version = new_version
+                    
+                    with open(package_json_path, 'w', encoding='utf-8') as f:
+                        json.dump(package_data, f, indent=2, ensure_ascii=False)
+                        f.write('\n')
+                    
+                    print(f"✅ 已更新版本号: {current_version} → {new_version}")
             
             print(f"✅ 步骤完成\n")
             
@@ -342,6 +320,57 @@ class WorkflowExecutor:
                 return "1.0.1"
         except:
             return "1.0.1"
+    
+    def _update_package_name(self, old_name: str, new_name: str, project_type: str):
+        """更新配置文件中的包名"""
+        try:
+            if project_type == "node.js":
+                # 更新 package.json
+                package_json_path = self.project_path / "package.json"
+                if package_json_path.exists():
+                    with open(package_json_path, 'r', encoding='utf-8') as f:
+                        package_data = json.load(f)
+                    
+                    package_data['name'] = new_name
+                    
+                    with open(package_json_path, 'w', encoding='utf-8') as f:
+                        json.dump(package_data, f, indent=2, ensure_ascii=False)
+                        f.write('\n')
+                    
+                    print(f"✅ 已更新 package.json 中的包名")
+            
+            elif project_type == "python":
+                # 更新 setup.py
+                setup_py_path = self.project_path / "setup.py"
+                if setup_py_path.exists():
+                    content = setup_py_path.read_text(encoding='utf-8')
+                    # 替换 name= 参数
+                    import re
+                    content = re.sub(
+                        r'name\s*=\s*["\']' + re.escape(old_name) + r'["\']',
+                        f'name="{new_name}"',
+                        content
+                    )
+                    setup_py_path.write_text(content, encoding='utf-8')
+                    print(f"✅ 已更新 setup.py 中的包名")
+                
+                # 更新 pyproject.toml
+                pyproject_path = self.project_path / "pyproject.toml"
+                if pyproject_path.exists():
+                    content = pyproject_path.read_text(encoding='utf-8')
+                    # 替换 name = 参数
+                    import re
+                    content = re.sub(
+                        r'name\s*=\s*["\']' + re.escape(old_name) + r'["\']',
+                        f'name = "{new_name}"',
+                        content
+                    )
+                    pyproject_path.write_text(content, encoding='utf-8')
+                    print(f"✅ 已更新 pyproject.toml 中的包名")
+        
+        except Exception as e:
+            print(f"⚠️  更新包名失败: {str(e)}")
+            print(f"💡 请手动修改配置文件中的包名")
     
     def step_push_code(self):
         """步骤4: 推送代码到 GitHub"""
