@@ -78,7 +78,12 @@ class WorkflowExecutor:
             print(f"✅ 发布流程全部完成！")
             print(f"{'='*70}")
             print(f"🎉 仓库地址: {self.github_repo_url}")
-            print(f"📦 GitHub Actions 将自动发布包到对应的包管理平台")
+            print(f"📦 项目类型: {self.package_type}")
+            print(f"")
+            print(f"⚠️  下一步：配置发布 Token")
+            print(f"   请访问 GitHub 仓库的 Settings → Secrets and variables → Actions")
+            print(f"   添加相应的 Token 后，GitHub Actions 将自动发布包")
+            print(f"")
             print(f"🔗 查看发布进度: {self.github_repo_url}/actions")
             print(f"{'='*70}\n")
             
@@ -175,6 +180,10 @@ class WorkflowExecutor:
             generator.generate('pypi', self.project_path)
             print(f"✅ PyPI Pipeline 已生成")
         elif project_type == "node.js":
+            # NPM 项目需要先检查包名和版本
+            print(f"📝 检查 NPM 包名和版本...")
+            self._check_and_fix_npm_package()
+            
             print(f"📝 生成 NPM 发布工作流...")
             generator.generate('npm', self.project_path)
             print(f"✅ NPM Pipeline 已生成")
@@ -237,7 +246,35 @@ class WorkflowExecutor:
             print(f"✅ 标签推送成功")
             print(f"🚀 GitHub Actions 已自动触发")
             print(f"")
-            print(f"📊 查看发布进度:")
+            
+            # 根据项目类型提供配置提示
+            print(f"⚠️  重要：请先配置 GitHub Secrets")
+            print(f"")
+            
+            if self.package_type == "python":
+                print(f"📦 Python 项目需要配置 PyPI Token:")
+                print(f"   1. 访问: https://pypi.org/manage/account/token/")
+                print(f"   2. 创建 API Token")
+                print(f"   3. 在 GitHub 仓库 Settings → Secrets 中添加:")
+                print(f"      Name: PYPI_API_TOKEN")
+                print(f"      Value: 您的 PyPI Token")
+            elif self.package_type == "node.js":
+                print(f"📦 Node.js 项目需要配置 NPM Token:")
+                print(f"   1. 运行: npm login")
+                print(f"   2. 创建: npm token create")
+                print(f"   3. 在 GitHub 仓库 Settings → Secrets 中添加:")
+                print(f"      Name: NPM_TOKEN")
+                print(f"      Value: 您的 NPM Token")
+            elif self.package_type == "docker":
+                print(f"🐳 Docker 项目需要配置 Docker Hub Token:")
+                print(f"   1. 访问: https://hub.docker.com/settings/security")
+                print(f"   2. 创建 Access Token")
+                print(f"   3. 在 GitHub 仓库 Settings → Secrets 中添加:")
+                print(f"      Name: DOCKERHUB_USERNAME")
+                print(f"      Name: DOCKERHUB_TOKEN")
+            
+            print(f"")
+            print(f"📊 配置完成后，查看发布进度:")
             if self.org_name:
                 print(f"   https://github.com/{self.org_name}/{self.repo_name}/actions")
             else:
@@ -253,6 +290,108 @@ class WorkflowExecutor:
                 raise
         
         print(f"✅ 步骤完成\n")
+    
+    def _check_and_fix_npm_package(self):
+        """检查并修复 NPM 包名和版本"""
+        import json
+        import requests
+        
+        package_json_path = self.project_path / "package.json"
+        if not package_json_path.exists():
+            print(f"⚠️  找不到 package.json 文件")
+            return
+        
+        # 读取 package.json
+        with open(package_json_path, 'r', encoding='utf-8') as f:
+            package_data = json.load(f)
+        
+        original_name = package_data.get('name', '')
+        original_version = package_data.get('version', '1.0.0')
+        
+        print(f"📦 原始包名: {original_name}")
+        print(f"🏷️  原始版本: {original_version}")
+        
+        # 检查包名是否在 NPM 上存在
+        try:
+            response = requests.get(f"https://registry.npmjs.org/{original_name}", timeout=10)
+            
+            if response.status_code == 200:
+                # 包已存在
+                print(f"⚠️  包名 '{original_name}' 已在 NPM 上存在")
+                
+                # 检查是否已经有 bach- 前缀
+                if not original_name.startswith('bach-'):
+                    new_name = f"bach-{original_name}"
+                    print(f"✨ 添加前缀: {new_name}")
+                    
+                    # 再次检查新包名
+                    check_response = requests.get(f"https://registry.npmjs.org/{new_name}", timeout=10)
+                    if check_response.status_code == 200:
+                        print(f"ℹ️  包名 '{new_name}' 已存在，将检查版本号")
+                        # 检查版本号冲突
+                        npm_data = check_response.json()
+                        existing_versions = list(npm_data.get('versions', {}).keys())
+                        
+                        if original_version in existing_versions:
+                            # 版本号冲突，自动递增
+                            new_version = self._increment_version(original_version)
+                            print(f"⚠️  版本 {original_version} 已存在")
+                            print(f"✨ 自动递增版本: {new_version}")
+                            package_data['version'] = new_version
+                            self.version = new_version
+                        else:
+                            print(f"✅ 版本 {original_version} 可用")
+                    else:
+                        print(f"✅ 新包名 '{new_name}' 可用")
+                    
+                    package_data['name'] = new_name
+                    self.package_name = new_name
+                    
+                    # 保存修改
+                    with open(package_json_path, 'w', encoding='utf-8') as f:
+                        json.dump(package_data, f, indent=2, ensure_ascii=False)
+                    
+                    print(f"✅ 已更新 package.json")
+                else:
+                    # 已有前缀，只检查版本
+                    npm_data = response.json()
+                    existing_versions = list(npm_data.get('versions', {}).keys())
+                    
+                    if original_version in existing_versions:
+                        new_version = self._increment_version(original_version)
+                        print(f"⚠️  版本 {original_version} 已存在")
+                        print(f"✨ 自动递增版本: {new_version}")
+                        package_data['version'] = new_version
+                        self.version = new_version
+                        
+                        with open(package_json_path, 'w', encoding='utf-8') as f:
+                            json.dump(package_data, f, indent=2, ensure_ascii=False)
+                        
+                        print(f"✅ 已更新 package.json")
+                    else:
+                        print(f"✅ 版本 {original_version} 可用")
+            else:
+                # 包不存在，可以使用
+                print(f"✅ 包名 '{original_name}' 可用")
+                
+        except requests.RequestException as e:
+            print(f"⚠️  无法连接到 NPM 仓库: {str(e)}")
+            print(f"ℹ️  将使用原始包名和版本继续")
+    
+    def _increment_version(self, version: str) -> str:
+        """自动递增版本号"""
+        parts = version.split('.')
+        if len(parts) != 3:
+            # 版本号格式不正确，返回默认递增
+            return f"{version}.1"
+        
+        try:
+            major, minor, patch = map(int, parts)
+            # 递增 patch 版本
+            return f"{major}.{minor}.{patch + 1}"
+        except ValueError:
+            # 无法解析，返回默认递增
+            return f"{version}.1"
     
     def get_summary(self) -> Dict[str, Any]:
         """获取执行摘要"""
