@@ -194,6 +194,61 @@ class PackageFetcher:
                 'info': {}
             }
     
+    def check_npm_availability(self, package_name: str, version: str = None) -> Dict:
+        """
+        检查 NPM 包名和版本号是否可用
+        
+        Args:
+            package_name: NPM 包名
+            version: 版本号（可选）
+            
+        Returns:
+            {
+                'name_available': bool,  # 包名是否可用
+                'version_available': bool,  # 版本号是否可用（如果提供了version）
+                'existing_versions': list,  # 已存在的版本列表
+                'latest_version': str  # 最新版本号
+            }
+        """
+        try:
+            url = f"https://registry.npmjs.org/{package_name}"
+            response = requests.get(url, timeout=self.timeout)
+            
+            if response.status_code == 404:
+                # 包名不存在，可以使用
+                return {
+                    'name_available': True,
+                    'version_available': True,
+                    'existing_versions': [],
+                    'latest_version': None
+                }
+            
+            response.raise_for_status()
+            data = response.json()
+            
+            # 包已存在
+            versions = list(data.get('versions', {}).keys())
+            latest_version = data.get('dist-tags', {}).get('latest', '1.0.0')
+            
+            version_available = True
+            if version and version in versions:
+                version_available = False
+            
+            return {
+                'name_available': False,
+                'version_available': version_available,
+                'existing_versions': versions,
+                'latest_version': latest_version
+            }
+        except requests.exceptions.RequestException:
+            # 网络错误或其他问题，假设可用
+            return {
+                'name_available': True,
+                'version_available': True,
+                'existing_versions': [],
+                'latest_version': None
+            }
+    
     def fetch_npm(self, package_name: str) -> Dict:
         """
         从 NPM 获取包信息

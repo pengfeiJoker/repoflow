@@ -10,7 +10,9 @@ from src.github_manager import GitHubManager
 from src.git_manager import GitManager
 from src.secret_scanner import SecretScanner
 from src.pipeline_generator import PipelineGenerator
+from src.package_fetcher import PackageFetcher
 from src.unified_config_manager import UnifiedConfigManager
+import json
 
 
 class WorkflowExecutor:
@@ -67,6 +69,10 @@ class WorkflowExecutor:
             
             # 步骤 3: 生成 CI/CD Pipeline
             self.step_generate_pipeline()
+            
+            # 步骤 3.5: 检查并修复 NPM 包（仅 Node.js 项目）
+            if self.package_type == "node.js":
+                self.step_check_and_fix_npm_package()
             
             # 步骤 4: 推送代码到 GitHub
             self.step_push_code()
@@ -201,6 +207,113 @@ class WorkflowExecutor:
         
         print(f"📁 文件位置: .github/workflows/")
         print(f"✅ 步骤完成\n")
+    
+    def step_check_and_fix_npm_package(self):
+        """步骤3.5: 检查并修复 NPM 包名和版本号"""
+        print(f"\n{'='*60}")
+        print(f"步骤 3.5/5: 检查 NPM 包")
+        print(f"{'='*60}")
+        
+        # 读取 package.json
+        package_json_path = self.project_path / "package.json"
+        if not package_json_path.exists():
+            print(f"⚠️  未找到 package.json，跳过检查")
+            return
+        
+        try:
+            with open(package_json_path, 'r', encoding='utf-8') as f:
+                package_data = json.load(f)
+            
+            original_name = package_data.get('name', '')
+            original_version = package_data.get('version', '1.0.0')
+            
+            print(f"📦 当前包名: {original_name}")
+            print(f"🏷️  当前版本: {original_version}")
+            print(f"")
+            print(f"🔍 检查 NPM 仓库...")
+            
+            # 检查包名和版本号
+            fetcher = PackageFetcher()
+            availability = fetcher.check_npm_availability(original_name, original_version)
+            
+            modified = False
+            new_name = original_name
+            new_version = original_version
+            
+            # 检查包名
+            if not availability['name_available']:
+                print(f"⚠️  包名 '{original_name}' 已存在")
+                
+                # 尝试添加 bach- 前缀
+                if not original_name.startswith('bach-'):
+                    new_name = f"bach-{original_name}"
+                    print(f"💡 尝试使用新包名: {new_name}")
+                    
+                    # 检查新包名是否可用
+                    new_availability = fetcher.check_npm_availability(new_name, original_version)
+                    if new_availability['name_available']:
+                        print(f"✅ 新包名可用")
+                        package_data['name'] = new_name
+                        self.package_name = new_name
+                        modified = True
+                    else:
+                        print(f"⚠️  新包名 '{new_name}' 也已存在")
+                        # 检查版本号
+                        if not new_availability['version_available']:
+                            print(f"⚠️  版本号 {original_version} 已存在")
+                            # 自动增加补丁版本号
+                            new_version = self._increment_version(original_version)
+                            print(f"💡 使用新版本号: {new_version}")
+                            package_data['version'] = new_version
+                            self.version = new_version
+                            modified = True
+                else:
+                    # 已经有 bach- 前缀，只检查版本号
+                    if not availability['version_available']:
+                        print(f"⚠️  版本号 {original_version} 已存在")
+                        new_version = self._increment_version(original_version)
+                        print(f"💡 使用新版本号: {new_version}")
+                        package_data['version'] = new_version
+                        self.version = new_version
+                        modified = True
+            else:
+                print(f"✅ 包名可用")
+            
+            # 保存修改
+            if modified:
+                with open(package_json_path, 'w', encoding='utf-8') as f:
+                    json.dump(package_data, f, indent=2, ensure_ascii=False)
+                    f.write('\n')  # 添加结尾换行
+                
+                print(f"")
+                print(f"✅ 已更新 package.json:")
+                if new_name != original_name:
+                    print(f"   包名: {original_name} → {new_name}")
+                if new_version != original_version:
+                    print(f"   版本: {original_version} → {new_version}")
+            else:
+                print(f"✅ 包名和版本号都可用，无需修改")
+            
+            print(f"✅ 步骤完成\n")
+            
+        except Exception as e:
+            print(f"⚠️  检查失败: {str(e)}")
+            print(f"💡 将继续发布流程\n")
+    
+    def _increment_version(self, version: str) -> str:
+        """增加版本号的补丁版本"""
+        try:
+            parts = version.split('.')
+            if len(parts) == 3:
+                major, minor, patch = parts
+                # 增加补丁版本号
+                new_patch = int(patch) + 1
+                return f"{major}.{minor}.{new_patch}"
+            else:
+                # 如果格式不标准，返回默认值
+                return "1.0.1"
+        except:
+            return "1.0.1"
     
     def step_push_code(self):
         """步骤4: 推送代码到 GitHub"""
