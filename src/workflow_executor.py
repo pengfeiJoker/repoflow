@@ -222,7 +222,18 @@ class WorkflowExecutor:
         
         # 自动添加 bach- 前缀
         if not original_package_name.startswith('bach-'):
-            self.package_name = f"bach-{original_package_name}"
+            # 处理 scoped package（如 @scope/package）
+            if original_package_name.startswith('@'):
+                # @scope/package → @scope/bach-package
+                parts = original_package_name.split('/')
+                if len(parts) == 2:
+                    scope, name = parts
+                    self.package_name = f"{scope}/bach-{name}"
+                else:
+                    self.package_name = f"bach-{original_package_name}"
+            else:
+                self.package_name = f"bach-{original_package_name}"
+            
             print(f"🔍 项目类型: {project_type}")
             print(f"📦 原包名: {original_package_name}")
             print(f"✨ 新包名: {self.package_name} (自动添加前缀)")
@@ -239,6 +250,12 @@ class WorkflowExecutor:
             self.package_name = original_package_name
             print(f"🔍 项目类型: {project_type}")
             print(f"📦 包名称: {self.package_name} (已有前缀)")
+            
+            # 即使已有前缀，也要清理测试配置
+            if project_type == "node.js":
+                self._remove_test_config()
+                self._remove_test_files()
+                self._update_gitignore_for_tests()
         
         # 创建生成器
         generator = PipelineGenerator()
@@ -407,13 +424,58 @@ class WorkflowExecutor:
                 package_data = json.load(f)
             
             modified = False
+            removed_scripts = []
             
             # 移除测试相关的 scripts
             if 'scripts' in package_data:
-                test_keys = ['test', 'test:unit', 'test:integration', 'test:e2e', 'jest', 'mocha', 'vitest']
+                # 测试相关的脚本
+                test_keys = ['test', 'test:unit', 'test:integration', 'test:e2e', 'test:watch',
+                           'jest', 'mocha', 'vitest', 'ava', 'cypress', 'e2e']
+                
+                # NPM 生命周期钩子（会在 install 时自动运行）
+                lifecycle_hooks = ['prepare', 'prepublish', 'prepublishOnly', 'prepack', 
+                                 'postpack', 'preinstall', 'postinstall']
+                
+                # 先移除测试相关脚本
                 for key in test_keys:
                     if key in package_data['scripts']:
                         del package_data['scripts'][key]
+                        removed_scripts.append(key)
+                        modified = True
+                
+                # 移除生命周期钩子（避免在 CI 中运行不必要的脚本）
+                for hook in lifecycle_hooks:
+                    if hook in package_data['scripts']:
+                        # 检查钩子是否包含测试或构建
+                        script_content = package_data['scripts'][hook].lower()
+                        if 'test' in script_content or 'build' in script_content:
+                            del package_data['scripts'][hook]
+                            removed_scripts.append(hook)
+                            modified = True
+                
+                # 清理所有 build 脚本中的测试引用
+                build_scripts = [key for key in package_data['scripts'].keys() 
+                               if key.startswith('build')]
+                
+                import re
+                for build_key in build_scripts:
+                    build_script = package_data['scripts'][build_key]
+                    original_script = build_script
+                    
+                    # 移除测试相关的命令
+                    # 移除 "&& npm run test" 或 "npm run test &&"
+                    build_script = re.sub(r'\s*&&\s*npm\s+run\s+test\s*', '', build_script)
+                    build_script = re.sub(r'\s*npm\s+run\s+test\s*&&\s*', '', build_script)
+                    build_script = re.sub(r'\s*&&\s*npm\s+test\s*', '', build_script)
+                    build_script = re.sub(r'\s*npm\s+test\s*&&\s*', '', build_script)
+                    
+                    # 移除多个命令中的测试部分
+                    build_script = re.sub(r'\s*&&\s*jest\s*', '', build_script)
+                    build_script = re.sub(r'\s*&&\s*vitest\s*', '', build_script)
+                    
+                    if build_script.strip() != original_script.strip():
+                        package_data['scripts'][build_key] = build_script.strip()
+                        removed_scripts.append(f'{build_key} (移除test)')
                         modified = True
                 
                 # 如果 scripts 为空，移除整个 scripts 字段
@@ -447,10 +509,117 @@ class WorkflowExecutor:
                     json.dump(package_data, f, indent=2, ensure_ascii=False)
                     f.write('\n')
                 
-                print(f"🧹 已移除测试配置（专注于发布）")
+                print(f"🧹 已移除测试配置:")
+                for script in removed_scripts:
+                    print(f"   • {script}")
+            
+            # 清理 tsconfig.json 中的测试类型定义
+            self._clean_tsconfig()
         
         except Exception as e:
             print(f"⚠️  移除测试配置失败: {str(e)}")
+            # 不抛出异常，继续发布流程
+    
+    def _clean_tsconfig(self):
+        """清理 tsconfig.json 中的测试类型定义"""
+        try:
+            tsconfig_path = self.project_path / 'tsconfig.json'
+            if not tsconfig_path.exists():
+                return
+            
+            with open(tsconfig_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+            
+            # 解析 JSON（支持注释）
+            import re
+            # 移除注释
+            content_no_comments = re.sub(r'//.*?$', '', content, flags=re.MULTILINE)
+            content_no_comments = re.sub(r'/\*.*?\*/', '', content_no_comments, flags=re.DOTALL)
+            
+            try:
+                tsconfig = json.loads(content_no_comments)
+            except:
+                # 如果解析失败，直接用正则替换
+                original_content = content
+                # 移除 types 数组中的测试类型
+                content = re.sub(r'"jest"[,]?\s*', '', content)
+                content = re.sub(r'"@types/jest"[,]?\s*', '', content)
+                content = re.sub(r'"vitest"[,]?\s*', '', content)
+                content = re.sub(r'"@vitest/[^"]*"[,]?\s*', '', content)
+                # 清理多余的逗号
+                content = re.sub(r',\s*]', ']', content)
+                content = re.sub(r',\s*,', ',', content)
+                
+                if content != original_content:
+                    with open(tsconfig_path, 'w', encoding='utf-8') as f:
+                        f.write(content)
+                    print(f"🧹 已清理 tsconfig.json 中的测试类型")
+                return
+            
+            # 清理 compilerOptions.types
+            modified = False
+            cleaned_items = []
+            
+            if 'compilerOptions' in tsconfig and 'types' in tsconfig['compilerOptions']:
+                types_list = tsconfig['compilerOptions']['types']
+                if isinstance(types_list, list):
+                    # 移除测试相关的类型
+                    test_types = ['jest', '@types/jest', 'vitest', '@vitest/ui', 'mocha', '@types/mocha',
+                                'jasmine', '@types/jasmine', 'cypress', '@types/cypress']
+                    original_length = len(types_list)
+                    
+                    removed_types = [t for t in types_list if any(test_type in t for test_type in test_types)]
+                    
+                    tsconfig['compilerOptions']['types'] = [
+                        t for t in types_list 
+                        if not any(test_type in t for test_type in test_types)
+                    ]
+                    
+                    if len(tsconfig['compilerOptions']['types']) < original_length:
+                        modified = True
+                        cleaned_items.extend([f"types: {t}" for t in removed_types])
+                    
+                    # 如果 types 为空，移除这个字段
+                    if not tsconfig['compilerOptions']['types']:
+                        del tsconfig['compilerOptions']['types']
+            
+            # 清理 include/exclude 中的测试路径
+            if 'include' in tsconfig:
+                if isinstance(tsconfig['include'], list):
+                    original = tsconfig['include'].copy()
+                    tsconfig['include'] = [
+                        path for path in tsconfig['include']
+                        if not any(test_path in path for test_path in ['test', 'tests', '__tests__', 'spec', '*.test.', '*.spec.'])
+                    ]
+                    if tsconfig['include'] != original:
+                        modified = True
+                        cleaned_items.append("include: 测试路径")
+            
+            # 添加测试路径到 exclude
+            if 'exclude' not in tsconfig:
+                tsconfig['exclude'] = []
+            
+            test_excludes = ['test', 'tests', '__tests__', 'spec', 'specs', 
+                           '**/*.test.ts', '**/*.test.js', '**/*.spec.ts', '**/*.spec.js',
+                           'coverage', '.nyc_output']
+            
+            for exclude in test_excludes:
+                if exclude not in tsconfig['exclude']:
+                    tsconfig['exclude'].append(exclude)
+                    modified = True
+            
+            if modified:
+                with open(tsconfig_path, 'w', encoding='utf-8') as f:
+                    json.dump(tsconfig, f, indent=2, ensure_ascii=False)
+                    f.write('\n')
+                print(f"🧹 已清理 tsconfig.json:")
+                for item in cleaned_items[:3]:  # 只显示前3个
+                    print(f"   • {item}")
+                if len(cleaned_items) > 3:
+                    print(f"   • ... 还有 {len(cleaned_items) - 3} 项")
+        
+        except Exception as e:
+            print(f"⚠️  清理 tsconfig.json 失败: {str(e)}")
             # 不抛出异常，继续发布流程
     
     def _remove_test_files(self):
