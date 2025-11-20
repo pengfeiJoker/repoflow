@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-MCP工厂 - 流程化发布平台
+RepoFlow - 代码包自动发布工具
 展示清晰的步骤流程和执行进度
 """
 
@@ -229,11 +229,11 @@ class StepTreeItem(ttk.Frame):
 
 
 class MCPFactoryGUI:
-    """MCP工厂主界面"""
+    """RepoFlow 主界面"""
     
     def __init__(self, root):
         self.root = root
-        self.root.title("🏭 MCP 工厂 - 现代化发布平台")
+        self.root.title("📦 RepoFlow - 代码包自动发布工具")
         
         # 窗口大小和居中 - 增加高度以显示所有内容
         window_width = 1300
@@ -360,7 +360,7 @@ class MCPFactoryGUI:
         # Logo 图标
         logo_label = tk.Label(
             left_section,
-            text="🏭",
+            text="📦",
             font=("Apple Color Emoji", 32) if sys.platform == 'darwin' else ("Segoe UI Emoji", 32),
             bg='#FFFFFF'
         )
@@ -372,7 +372,7 @@ class MCPFactoryGUI:
         
         tk.Label(
             title_frame,
-            text="MCP 工厂",
+            text="RepoFlow",
             font=('SF Pro Display', 24, 'bold') if sys.platform == 'darwin' else ('微软雅黑', 24, 'bold'),
             fg='#1D1D1F',
             bg='#FFFFFF'
@@ -380,7 +380,7 @@ class MCPFactoryGUI:
         
         tk.Label(
             title_frame,
-            text="现代化发布平台 • 3分钟完成全流程",
+            text="代码包自动发布 • 支持 PyPI / NPM / Docker",
             font=('SF Pro Text', 11) if sys.platform == 'darwin' else ('微软雅黑', 11),
             fg='#6E6E73',
             bg='#FFFFFF'
@@ -798,28 +798,15 @@ class MCPFactoryGUI:
     
     def init_workflow_steps(self):
         """初始化工作流步骤"""
-        # 定义完整的工作流（简化版 - 只保留主要步骤）
+        # 定义核心发布流程
         steps_def = [
             # GitHub 发布流程
-            ("github", "📦 GitHub 发布", "将项目发布到 GitHub + PyPI/NPM"),
-            ("github.scan", "扫描项目", "检测项目类型和敏感信息", "github"),
-            ("github.create_repo", "创建仓库", "在 GitHub 创建仓库", "github"),
-            ("github.generate_pipeline", "生成 Pipeline", "生成 CI/CD 工作流", "github"),
-            ("github.push", "推送代码", "推送代码到 GitHub", "github"),
-            ("github.publish", "触发发布", "创建Tag触发自动发布", "github"),
-            
-            # EMCP 发布流程
-            ("emcp", "🌐 EMCP 发布", "将 MCP 发布到 EMCP 平台"),
-            ("emcp.fetch", "获取包信息", "获取已发布的包信息", "emcp"),
-            ("emcp.generate", "AI 生成模板", "生成三语言描述", "emcp"),
-            ("emcp.logo", "生成 Logo", "即梦 AI 生成 Logo", "emcp"),
-            ("emcp.publish", "发布模板", "发布到 EMCP 平台", "emcp"),
-            
-            # 测试流程
-            ("test", "🧪 功能测试", "测试 MCP 工具和 Agent"),
-            ("test.mcp", "MCP 测试", "测试 MCP 工具可用性", "test"),
-            ("test.agent", "Agent 测试", "创建 Agent 并发布", "test"),
-            ("test.chat", "对话测试", "SignalR 对话测试", "test"),
+            ("github", "📦 代码包发布", "将项目发布到 GitHub + PyPI/NPM/Docker"),
+            ("github.scan", "1. 扫描项目", "检测项目类型和敏感信息", "github"),
+            ("github.create_repo", "2. 创建仓库", "在 GitHub 创建仓库", "github"),
+            ("github.generate_pipeline", "3. 生成 Pipeline", "生成 CI/CD 工作流", "github"),
+            ("github.push", "4. 推送代码", "推送代码到 GitHub", "github"),
+            ("github.publish", "5. 触发发布", "创建Tag触发自动发布", "github"),
         ]
         
         # 创建步骤对象
@@ -965,15 +952,13 @@ class MCPFactoryGUI:
 📂 路径: {project_path}{warning_text}
 
 将自动完成以下步骤：
-1. 发布到 GitHub + PyPI/NPM
-2. 等待 GitHub Actions 完成
-3. 注册到 EMCP 平台
-4. AI 生成 Logo
-5. MCP 工具测试
-6. Agent 对话测试
-7. 生成测试报告
+1. 扫描项目 - 检测敏感信息
+2. 创建仓库 - GitHub 仓库创建
+3. 生成 Pipeline - CI/CD 工作流
+4. 推送代码 - 提交到 GitHub
+5. 触发发布 - 自动发布到包管理平台
 
-预计耗时: 3-5 分钟
+预计耗时: 2-3 分钟
 
 确定要开始吗？
         """
@@ -1004,7 +989,7 @@ class MCPFactoryGUI:
             print(f"路径: {self.project_path_var.get()}")
             print(f"{'#'*60}\n")
             
-            # 执行所有根步骤（GitHub -> EMCP -> 测试）
+            # 执行所有根步骤（GitHub 发布）
             root_steps = [s for s in self.steps.values() if s.parent is None]
             
             for i, root_step in enumerate(root_steps):
@@ -1040,17 +1025,17 @@ class MCPFactoryGUI:
     def show_completion_message(self):
         """显示完成消息"""
         msg = """
-🎉 MCP工厂生产完成！
+🎉 发布完成！
 
 已完成以下任务：
-✅ 发布到 GitHub + PyPI/NPM
-✅ 注册到 EMCP 平台
-✅ AI 生成 Logo
-✅ MCP 工具测试
-✅ Agent 对话测试
-✅ 生成测试报告
+✅ 扫描项目 - 检测敏感信息
+✅ 创建仓库 - GitHub 仓库
+✅ 生成 Pipeline - CI/CD 工作流
+✅ 推送代码 - 提交到 GitHub
+✅ 触发发布 - 自动发布包
 
-所有报告已保存到本地，请查看日志了解详情。
+GitHub Actions 正在自动发布包，
+请前往 GitHub 仓库查看发布进度。
         """
         messagebox.showinfo("完成", msg, parent=self.root)
     
@@ -1069,7 +1054,7 @@ class MCPFactoryGUI:
         self.executor.set_progress_callback(progress_callback)
         
         try:
-            # 根据步骤ID调用对应的真实函数
+            # 根据步骤ID调用对应的核心发布函数
             if step.id == "github.scan":
                 self.executor.step_scan_project()
             elif step.id == "github.create_repo":
@@ -1080,22 +1065,8 @@ class MCPFactoryGUI:
                 self.executor.step_push_code()
             elif step.id == "github.publish":
                 self.executor.step_trigger_publish()
-            elif step.id == "emcp.fetch":
-                self.executor.step_fetch_package()
-            elif step.id == "emcp.generate":
-                self.executor.step_ai_generate()
-            elif step.id == "emcp.logo":
-                self.executor.step_generate_logo()
-            elif step.id == "emcp.publish":
-                self.executor.step_publish_emcp()
-            elif step.id == "test.mcp":
-                self.executor.step_test_mcp()
-            elif step.id == "test.agent":
-                self.executor.step_test_agent()
-            elif step.id == "test.chat":
-                self.executor.step_test_chat()
             else:
-                # 对于父步骤或未实现的步骤，只执行子步骤
+                # 对于父步骤，只执行子步骤
                 if step.children:
                     print(f"\n{'─'*50}")
                     print(f"▶ 开始: {step.title} ({len(step.children)} 个子步骤)")
@@ -1283,13 +1254,18 @@ class MCPFactoryGUI:
     def show_help(self):
         """显示帮助"""
         help_text = """
-🏭 MCP工厂使用指南
+📦 RepoFlow 使用指南
 
 1. 在左侧输入区域填写项目信息
 2. 点击"开始发布"启动工作流
 3. 在中间查看执行步骤和进度
 4. 点击步骤查看详细日志
 5. 点击大步骤可展开/折叠子步骤
+
+支持的项目类型：
+• Python (PyPI)
+• Node.js (NPM)
+• Docker
 
 详细文档请查看 README.md
         """
