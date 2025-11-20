@@ -261,13 +261,11 @@ jobs:
         run: npm ci
         continue-on-error: true
 
-      - name: Run tests
-        run: npm test
-        continue-on-error: true
+      - name: Run tests (if exists)
+        run: npm test --if-present
 
-      - name: Build
-        run: npm run build
-        continue-on-error: true
+      - name: Build (if exists)
+        run: npm run build --if-present
 
       - name: Publish to NPM
         run: npm publish --access public
