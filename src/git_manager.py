@@ -37,18 +37,21 @@ class GitManager:
                 # 初始化新仓库
                 repo = Repo.init(self.project_path)
             
-            # 添加所有文件
+            # 添加所有文件（包括 .github 目录）
             repo.git.add(A=True)
+            repo.git.add('.github', force=True)  # 确保 .github/workflows 被添加
             
             # 检查是否有变更需要提交
             # 对于新仓库（没有 HEAD），直接提交
             try:
                 if repo.index.diff("HEAD") or repo.untracked_files:
-                    repo.index.commit("Initial commit by RepoFlow")
+                    commit_message = "Initial commit by RepoFlow\n\nIncludes:\n- Project files\n- CI/CD workflows (.github/workflows)\n- Package configuration"
+                    repo.index.commit(commit_message)
             except:
                 # 新仓库没有 HEAD，检查是否有文件需要提交
                 if repo.untracked_files or repo.index.entries:
-                    repo.index.commit("Initial commit by RepoFlow")
+                    commit_message = "Initial commit by RepoFlow\n\nIncludes:\n- Project files\n- CI/CD workflows (.github/workflows)\n- Package configuration"
+                    repo.index.commit(commit_message)
             
             # 如果提供了 GitHub Token，使用带 Token 的 URL
             if self.github_token:

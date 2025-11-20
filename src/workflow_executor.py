@@ -414,6 +414,24 @@ class WorkflowExecutor:
         git_mgr.init_and_push(self.github_repo_url, push_tags=False)
         
         print(f"✅ 代码推送成功")
+        
+        # 验证 workflow 文件已推送
+        workflow_file = self.project_path / '.github' / 'workflows'
+        if workflow_file.exists():
+            workflows = list(workflow_file.glob('*.yml'))
+            if workflows:
+                print(f"📝 已推送的 workflow 文件:")
+                for wf in workflows:
+                    print(f"   • {wf.name}")
+        
+        # 等待 GitHub 处理 workflow 文件（重要！）
+        print(f"")
+        print(f"⏳ 等待 GitHub 注册 workflow 文件...")
+        print(f"💡 首次推送需要时间让 GitHub 识别 workflow")
+        import time
+        time.sleep(5)  # 等待5秒确保 GitHub 已处理 workflow 文件
+        print(f"✅ GitHub 应该已注册 workflow")
+        
         print(f"✅ 步骤完成\n")
     
     def step_trigger_publish(self):
@@ -432,7 +450,12 @@ class WorkflowExecutor:
             git_mgr.create_and_push_tag(f"v{self.version}", f"Release v{self.version}")
             
             print(f"✅ 标签推送成功")
-            print(f"🚀 GitHub Actions 已自动触发")
+            print(f"🚀 GitHub Actions 应该已自动触发")
+            print(f"")
+            print(f"💡 如果 workflow 没有自动运行:")
+            print(f"   1. 访问仓库的 Actions 页面")
+            print(f"   2. 选择对应的 workflow")
+            print(f"   3. 点击 'Run workflow' 手动触发")
             print(f"")
             
             # 根据项目类型提供配置提示
