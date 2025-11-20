@@ -1168,11 +1168,12 @@ class MCPFactoryGUI:
         folder = filedialog.askdirectory(title="选择项目文件夹")
         if folder:
             self.project_path_var.set(folder)
-            # 自动检测项目信息并填充仓库名
-            self.detect_project_info_and_fill_repo(folder)
+            # 异步检测项目信息，避免阻塞UI
+            import threading
+            threading.Thread(target=self.detect_project_info_and_fill_repo, args=(folder,), daemon=True).start()
     
     def detect_project_info_and_fill_repo(self, folder_path):
-        """检测项目信息并自动填充仓库名"""
+        """检测项目信息并自动填充仓库名（在后台线程中执行）"""
         # 首先使用文件夹名作为仓库名
         from pathlib import Path
         folder_name = Path(folder_path).name
@@ -1185,15 +1186,15 @@ class MCPFactoryGUI:
             print(f"💡 使用父文件夹名作为仓库名: {parent_folder}")
             folder_name = parent_folder
         
-        # 始终设置（会覆盖之前的值，确保正确）
-        self.repo_name_var.set(folder_name)
+        # 使用 after 在主线程中更新UI
+        self.root.after(0, lambda: self.repo_name_var.set(folder_name))
         print(f"📦 设置仓库名: {folder_name}")
         
         # 然后检测项目详细信息
         self.detect_project_info(folder_path)
     
     def detect_project_info(self, folder_path):
-        """检测项目信息"""
+        """检测项目信息（在后台线程中执行）"""
         # 在全局日志显示
         print(f"\n{'='*50}")
         print(f"🔍 开始检测项目信息")
@@ -1211,52 +1212,64 @@ class MCPFactoryGUI:
             project_type = info.get("type", "未知")
             print(f"✓ 项目类型: {project_type}")
             
-            # 设置版本号
-            if info.get("version"):
-                self.version_var.set(info["version"])
-                print(f"✓ 版本号: {info['version']}")
-            else:
-                # 如果检测不到版本号，使用默认值
-                if not self.version_var.get():
-                    self.version_var.set("1.0.0")
-                print(f"💡 使用默认版本号: 1.0.0")
-            
-            # 显示项目信息
-            version = self.version_var.get()
-            repo_name = self.repo_name_var.get()
-            folder_name = Path(folder_path).name
-            
-            print(f"✅ 检测完成")
-            print(f"   📁 文件夹: {folder_name}")
-            print(f"   📦 仓库名: {repo_name}")
-            print(f"   🏷️ 版本号: {version}")
-            print(f"   🔧 类型: {project_type}")
-            print(f"{'='*50}\n")
-            
-            self.project_info_label.config(
-                text=f"✅ {project_type} 项目\n📁 {folder_name}\n📦 {repo_name}\n🏷️ v{version}")
+            # 在主线程中更新UI
+            self.root.after(0, self._update_detected_info, folder_path, info, project_type)
             
         except Exception as e:
             # 即使检测失败，也尝试使用文件夹名
-            from pathlib import Path
-            
             print(f"⚠️ 检测异常: {str(e)}")
             
-            # 设置默认版本号
-            if not self.version_var.get() or self.version_var.get() == "":
+            # 在主线程中更新UI
+            self.root.after(0, self._update_detect_error, folder_path, str(e))
+    
+    def _update_detected_info(self, folder_path, info, project_type):
+        """更新检测到的项目信息（在主线程中执行）"""
+        from pathlib import Path
+        
+        # 设置版本号
+        if info.get("version"):
+            self.version_var.set(info["version"])
+            print(f"✓ 版本号: {info['version']}")
+        else:
+            # 如果检测不到版本号，使用默认值
+            if not self.version_var.get():
                 self.version_var.set("1.0.0")
-                print(f"💡 使用默认版本号: 1.0.0")
-            
-            # 友好的提示信息
-            repo_name = self.repo_name_var.get()
-            version = self.version_var.get()
-            folder_name = Path(folder_path).name
-            
-            print(f"✅ 已自动填充: {repo_name} v{version}")
-            print(f"{'='*50}\n")
-            
-            self.project_info_label.config(
-                text=f"⚠️ 检测信息不完整\n📁 {folder_name}\n📦 {repo_name}\n🏷️ v{version}\n💡 未找到配置文件")
+            print(f"💡 使用默认版本号: 1.0.0")
+        
+        # 显示项目信息
+        version = self.version_var.get()
+        repo_name = self.repo_name_var.get()
+        folder_name = Path(folder_path).name
+        
+        print(f"✅ 检测完成")
+        print(f"   📁 文件夹: {folder_name}")
+        print(f"   📦 仓库名: {repo_name}")
+        print(f"   🏷️ 版本号: {version}")
+        print(f"   🔧 类型: {project_type}")
+        print(f"{'='*50}\n")
+        
+        self.project_info_label.config(
+            text=f"✅ {project_type} 项目\n📁 {folder_name}\n📦 {repo_name}\n🏷️ v{version}")
+    
+    def _update_detect_error(self, folder_path, error_msg):
+        """更新检测错误信息（在主线程中执行）"""
+        from pathlib import Path
+        
+        # 设置默认版本号
+        if not self.version_var.get() or self.version_var.get() == "":
+            self.version_var.set("1.0.0")
+            print(f"💡 使用默认版本号: 1.0.0")
+        
+        # 友好的提示信息
+        repo_name = self.repo_name_var.get()
+        version = self.version_var.get()
+        folder_name = Path(folder_path).name
+        
+        print(f"✅ 已自动填充: {repo_name} v{version}")
+        print(f"{'='*50}\n")
+        
+        self.project_info_label.config(
+            text=f"⚠️ 检测信息不完整\n📁 {folder_name}\n📦 {repo_name}\n🏷️ v{version}\n💡 未找到配置文件")
     
     
     def open_settings(self):
