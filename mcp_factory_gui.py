@@ -1157,6 +1157,13 @@ GitHub Actions 正在自动发布包，
             print(f"💡 使用父文件夹名作为仓库名: {parent_folder}")
             folder_name = parent_folder
         
+        # 如果文件夹名包含 @scope/，去掉 scope
+        if '@' in folder_name:
+            parts = folder_name.split('/', 1)
+            if len(parts) == 2:
+                folder_name = parts[1]
+                print(f"💡 检测到 scoped package，使用包名部分: {folder_name}")
+        
         # 使用 after 在主线程中更新UI
         self.root.after(0, lambda: self.repo_name_var.set(folder_name))
         print(f"📦 设置仓库名: {folder_name}")

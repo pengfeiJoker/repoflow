@@ -50,6 +50,14 @@ class WorkflowExecutor:
         """
         self.project_path = Path(project_path)
         
+        # 处理仓库名（GitHub 仓库名不能包含 @scope/）
+        # 如果包含 @scope/，去掉 scope 只保留包名
+        if '@' in repo_name:
+            # @scope/package → package
+            parts = repo_name.split('/', 1)
+            if len(parts) == 2:
+                repo_name = parts[1]  # 只取包名部分
+        
         # 自动为仓库名添加 bach- 前缀
         if not repo_name.startswith('bach-'):
             original_repo_name = repo_name
@@ -68,7 +76,7 @@ class WorkflowExecutor:
             org_name = self.config.get("github", {}).get("org_name", "")
         
         self.org_name = org_name
-        self.package_name = self.repo_name  # 默认包名=仓库名（都带前缀）
+        self.package_name = None  # 包名会在检测项目时设置
     
     def set_progress_callback(self, callback):
         """设置进度回调函数"""
@@ -86,16 +94,22 @@ class WorkflowExecutor:
         """
         self.project_path = Path(project_path)
         
+        # 处理仓库名（GitHub 仓库名不能包含 @scope/）
+        if '@' in repo_name:
+            # @scope/package → package
+            parts = repo_name.split('/', 1)
+            if len(parts) == 2:
+                repo_name = parts[1]
+        
         # 自动为仓库名添加 bach- 前缀
         if not repo_name.startswith('bach-'):
-            original_repo_name = repo_name
             self.repo_name = f"bach-{repo_name}"
         else:
             self.repo_name = repo_name
         
         self.org_name = org_name
         self.version = version
-        self.package_name = self.repo_name  # 默认包名=仓库名（都带前缀）
+        self.package_name = None  # 包名会在检测项目时设置
         
         print(f"\n{'='*70}")
         print(f"🚀 开始发布流程")
@@ -221,22 +235,33 @@ class WorkflowExecutor:
         original_package_name = info.get("package_name", self.repo_name)
         
         # 自动添加 bach- 前缀
-        if not original_package_name.startswith('bach-'):
+        print(f"🔍 项目类型: {project_type}")
+        print(f"📦 检测到的包名: {original_package_name}")
+        
+        if not original_package_name.startswith('bach-') and 'bach-' not in original_package_name:
             # 处理 scoped package（如 @scope/package）
             if original_package_name.startswith('@'):
                 # @scope/package → @scope/bach-package
-                parts = original_package_name.split('/')
+                parts = original_package_name.split('/', 1)  # 只分割第一个 /
+                print(f"   检测到 scoped package")
+                print(f"   Scope: {parts[0]}")
+                print(f"   Name: {parts[1] if len(parts) > 1 else '(无)'}")
+                
                 if len(parts) == 2:
                     scope, name = parts
-                    self.package_name = f"{scope}/bach-{name}"
+                    # 检查 name 是否已有 bach-
+                    if not name.startswith('bach-'):
+                        self.package_name = f"{scope}/bach-{name}"
+                        print(f"✨ 新包名: {self.package_name}")
+                    else:
+                        self.package_name = original_package_name
+                        print(f"✨ 包名已有前缀: {self.package_name}")
                 else:
                     self.package_name = f"bach-{original_package_name}"
+                    print(f"✨ 新包名: {self.package_name}")
             else:
                 self.package_name = f"bach-{original_package_name}"
-            
-            print(f"🔍 项目类型: {project_type}")
-            print(f"📦 原包名: {original_package_name}")
-            print(f"✨ 新包名: {self.package_name} (自动添加前缀)")
+                print(f"✨ 新包名: {self.package_name}")
             
             # 立即修改配置文件中的包名
             self._update_package_name(original_package_name, self.package_name, project_type)
@@ -248,11 +273,11 @@ class WorkflowExecutor:
                 self._update_gitignore_for_tests()
         else:
             self.package_name = original_package_name
-            print(f"🔍 项目类型: {project_type}")
-            print(f"📦 包名称: {self.package_name} (已有前缀)")
+            print(f"📦 包名已有前缀: {self.package_name}")
             
             # 即使已有前缀，也要清理测试配置
             if project_type == "node.js":
+                print(f"🧹 开始清理测试配置...")
                 self._remove_test_config()
                 self._remove_test_files()
                 self._update_gitignore_for_tests()
@@ -372,7 +397,9 @@ class WorkflowExecutor:
                     with open(package_json_path, 'r', encoding='utf-8') as f:
                         package_data = json.load(f)
                     
+                    print(f"   原 package.json name: {package_data.get('name')}")
                     package_data['name'] = new_name
+                    print(f"   新 package.json name: {new_name}")
                     
                     with open(package_json_path, 'w', encoding='utf-8') as f:
                         json.dump(package_data, f, indent=2, ensure_ascii=False)
@@ -583,30 +610,18 @@ class WorkflowExecutor:
                     if not tsconfig['compilerOptions']['types']:
                         del tsconfig['compilerOptions']['types']
             
-            # 清理 include/exclude 中的测试路径
-            if 'include' in tsconfig:
-                if isinstance(tsconfig['include'], list):
-                    original = tsconfig['include'].copy()
-                    tsconfig['include'] = [
-                        path for path in tsconfig['include']
-                        if not any(test_path in path for test_path in ['test', 'tests', '__tests__', 'spec', '*.test.', '*.spec.'])
-                    ]
-                    if tsconfig['include'] != original:
+            # 只添加测试路径到 exclude（如果 exclude 存在）
+            # 不要修改 include，保持原样
+            if 'exclude' in tsconfig and isinstance(tsconfig['exclude'], list):
+                test_excludes = ['**/*.test.ts', '**/*.test.js', '**/*.spec.ts', '**/*.spec.js']
+                
+                for exclude in test_excludes:
+                    if exclude not in tsconfig['exclude']:
+                        tsconfig['exclude'].append(exclude)
                         modified = True
-                        cleaned_items.append("include: 测试路径")
-            
-            # 添加测试路径到 exclude
-            if 'exclude' not in tsconfig:
-                tsconfig['exclude'] = []
-            
-            test_excludes = ['test', 'tests', '__tests__', 'spec', 'specs', 
-                           '**/*.test.ts', '**/*.test.js', '**/*.spec.ts', '**/*.spec.js',
-                           'coverage', '.nyc_output']
-            
-            for exclude in test_excludes:
-                if exclude not in tsconfig['exclude']:
-                    tsconfig['exclude'].append(exclude)
-                    modified = True
+                
+                if modified:
+                    cleaned_items.append(f"exclude: 测试文件")
             
             if modified:
                 with open(tsconfig_path, 'w', encoding='utf-8') as f:
