@@ -44,12 +44,23 @@ class WorkflowExecutor:
         
         Args:
             project_path: 项目路径
-            repo_name: 仓库名称
+            repo_name: 仓库名称（会自动添加 bach- 前缀）
             version: 版本号
             org_name: 组织名称（可选，如果不提供则从配置读取）
         """
         self.project_path = Path(project_path)
-        self.repo_name = repo_name
+        
+        # 自动为仓库名添加 bach- 前缀
+        if not repo_name.startswith('bach-'):
+            original_repo_name = repo_name
+            self.repo_name = f"bach-{repo_name}"
+            print(f"")
+            print(f"📝 原仓库名: {original_repo_name}")
+            print(f"✨ 新仓库名: {self.repo_name} (自动添加前缀)")
+        else:
+            self.repo_name = repo_name
+            print(f"📝 仓库名: {self.repo_name} (已有前缀)")
+        
         self.version = version
         
         # 如果没有提供 org_name，从配置中读取
@@ -57,7 +68,7 @@ class WorkflowExecutor:
             org_name = self.config.get("github", {}).get("org_name", "")
         
         self.org_name = org_name
-        self.package_name = repo_name  # 默认包名=仓库名
+        self.package_name = self.repo_name  # 默认包名=仓库名（都带前缀）
     
     def set_progress_callback(self, callback):
         """设置进度回调函数"""
@@ -69,15 +80,22 @@ class WorkflowExecutor:
         
         Args:
             project_path: 项目路径
-            repo_name: 仓库名称
+            repo_name: 仓库名称（会自动添加 bach- 前缀）
             org_name: 组织名称（可选）
             version: 版本号
         """
         self.project_path = Path(project_path)
-        self.repo_name = repo_name
+        
+        # 自动为仓库名添加 bach- 前缀
+        if not repo_name.startswith('bach-'):
+            original_repo_name = repo_name
+            self.repo_name = f"bach-{repo_name}"
+        else:
+            self.repo_name = repo_name
+        
         self.org_name = org_name
         self.version = version
-        self.package_name = repo_name  # 默认包名=仓库名
+        self.package_name = self.repo_name  # 默认包名=仓库名（都带前缀）
         
         print(f"\n{'='*70}")
         print(f"🚀 开始发布流程")
